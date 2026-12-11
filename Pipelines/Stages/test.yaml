@@ -1,0 +1,26 @@
+stages:
+  - stage: Test
+    pool: 'SCED-NPRD-DEVOPS-POOL'
+    jobs:
+    - job: Test
+      steps:
+        - template: ../Steps/use-dotnet.yml
+        - template: ../Steps/restore-nuget.yml
+        - task: DotNetCoreCLI@2
+          displayName: 'Run tests'
+          inputs:
+            command: 'test'
+            projects: |
+              **/*Tests.csproj
+              **/*Test.csproj
+              !**/TSS.Application.Test.csproj
+              !**/TSS.DataAccess.IntegrationTest*.csproj
+            arguments: '--no-restore --logger trx'
+        - task: PublishTestResults@2
+          displayName: 'Publish Test Results'
+          condition: succeededOrFailed()
+          inputs:
+            testResultsFormat: 'VSTest'
+            testResultsFiles: '**/*.trx'
+            mergeTestResults: true
+            failTaskOnFailedTests: true

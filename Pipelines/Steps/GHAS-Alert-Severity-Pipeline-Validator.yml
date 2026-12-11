@@ -1,0 +1,74 @@
+# This pipeline template provides a task that will cause your GHAS pipeline to fail if alerts of the specified severity or higher as well as the type are detected
+# This template must be used after your dependency or codeql analyze tasks
+
+parameters:
+  - name: alertType
+    type: string
+    values:
+    - 'dependency'
+    - 'code' 
+  - name: minimumAlertSeverity
+    values:
+    - 'critical'
+    - 'high'
+    - 'medium'
+    - 'low'
+  - name: taskName
+    type: string
+  - name: condition
+    type: string
+    default: 'succeeded()'
+steps:
+- task: PowerShell@2
+  displayName: ${{ parameters.taskName }}
+  condition: ${{ parameters.condition }}
+  inputs:
+    targetType: 'inline'
+    failOnStderr: true
+    pwsh: true
+    script: |
+        $organization = [regex]::Match("$(System.CollectionUri)", "(?<=\/)[^\/]+(?=\/$)").Value
+        $teamProject = "$(System.TeamProject)"
+        $repoID = "$(Build.Repository.ID)"
+        $branchname= "$(Build.SourceBranch)"
+        $accessToken = "Bearer $(System.AccessToken)"
+        $AdvSecEnablement = "https://advsec.dev.azure.com/$($organization)/$($teamProject)/_apis/management/repositories/$($repoID)/enablement"
+        
+        Write-Host "AdvSec Enablement URL: $AdvSecEnablement"
+        $response = Invoke-RestMethod -Uri $AdvSecEnablement -Headers @{Authorization = $accessToken}   -ContentType "application/json" -Method Get
+        Write-Host "Response: $response"
+        $isEnabled =  $response.advSecEnabled -eq "True"
+        Write-Host "AdvSecEnablement: $isEnabled"
+        if ($isEnabled)
+        {
+            $AlertUrl = "https://advsec.dev.azure.com/$($organization)/$($teamProject)/_apis/alert/Repositories/$($repoID)/Alerts?api-version=7.1&criteria.alertType=${{ parameters.alertType }}&criteria.ref=$($branchname)&criteria.onlyDefaultBranch=true&top=100&orderBy=severity&criteria.states=active"
+            Write-Host "AdvSec Alerts URL: $AlertUrl"
+            $response = Invoke-RestMethod -Uri $AlertUrl -Headers @{Authorization = $accessToken}   -ContentType "application/json" -Method Get
+            Write-Host "Response: $response"
+
+            $severityLevels = @{
+                "critical" = 4
+                "high" = 3
+                "medium" = 2
+                "low" = 1
+            }
+
+            $minSeverityValue = $severityLevels["${{ parameters.minimumAlertSeverity }}"]
+
+            $filteredData = $response.value | Where-Object { $severityLevels[$_.severity] -ge $minSeverityValue }
+
+            if ($($filteredData.Count) -gt 0)
+            {
+                Write-Host "##[error]Found [$($filteredData.Count)] ${{ parameters.minimumAlertSeverity }} or higher ${{ parameters.alertType }} vulnerabilities."
+                Write-Host "##[error]CRITICAL: Build Failed"
+                exit 1
+            }
+            else 
+            {
+                Write-Host "##[section]No ${{ parameters.minimumAlertSeverity }} or higher ${{ parameters.alertType }} vulnerabilities found."
+            }
+        }
+        else 
+        {
+            Write-Host "##[warning]Advanced Security not enabled on this repository."
+        }
