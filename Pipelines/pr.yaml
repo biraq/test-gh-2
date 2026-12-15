@@ -1,5 +1,0 @@
-trigger: none
-
-stages:
-- template: Stages/test.yaml
-- template: Stages/ghas.yaml

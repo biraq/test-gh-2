@@ -1,7 +1,0 @@
-steps:
- - task: DotNetCoreCLI@2
-   displayName: 'Build app'
-   inputs:
-     command: 'build'
-     projects: '**/*Transport_TSCA.sln'
-     arguments: '--no-restore'
